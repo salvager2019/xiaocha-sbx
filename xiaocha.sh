@@ -7,7 +7,7 @@
 # 本脚本为原创实现, 协议配置遵循各协议公开标准与 Mihomo 官方配置格式。
 set -uo pipefail
 
-XC_VERSION="1.1.0"
+XC_VERSION="1.2.0"
 CORE_VERSION="${XC_CORE_VERSION:-v1.19.36}"   # Mihomo 版本, Naive/Sudoku v2 需 >= v1.19.36
 BASE_DIR="/etc/xiaocha"
 BIN_DIR="/usr/local/bin"
@@ -640,6 +640,55 @@ do_uninstall() {
   yellow "已卸载。内核 $CORE_BIN 与 cloudflared 保留, 如需删除: rm $CORE_BIN $BIN_DIR/cloudflared"
 }
 
+# ---------- BBR 加速 ----------
+bbr_status() {
+  echo "当前拥塞控制: $(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
+  echo "当前队列算法: $(sysctl -n net.core.default_qdisc 2>/dev/null)"
+  echo "内核可用算法: $(sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null)"
+  echo "内核版本: $(uname -r)"
+}
+bbr_apply() { # $1=算法名
+  local algo="$1"
+  modprobe tcp_bbr 2>/dev/null || true
+  if ! sysctl -n net.ipv4.tcp_available_congestion_control | grep -qw "$algo"; then
+    yellow "当前内核不支持 $algo (可用: $(sysctl -n net.ipv4.tcp_available_congestion_control))"
+    return 1
+  fi
+  cat > /etc/sysctl.d/99-xiaocha-bbr.conf <<EOF
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=$algo
+net.ipv4.tcp_fastopen=3
+EOF
+  sysctl --system >/dev/null 2>&1
+  if [ "$(sysctl -n net.ipv4.tcp_congestion_control)" = "$algo" ]; then
+    green "已开启 $algo + fq 加速 (重启后仍生效)"
+  else
+    yellow "设置未生效, 当前: $(sysctl -n net.ipv4.tcp_congestion_control)"
+  fi
+}
+bbr_menu() {
+  while :; do
+    echo
+    echo "----- BBR 加速 -----"
+    bbr_status
+    echo " 1) 开启 BBR (推荐, 内核 4.9+)"
+    echo " 2) 开启 BBR2 (需内核支持, 不支持会提示)"
+    echo " 3) 关闭加速 (恢复 cubic)"
+    echo " 0) 返回"
+    printf '请选择: '; read -r c || return
+    case "$c" in
+      1) bbr_apply bbr ;;
+      2) bbr_apply bbr2 ;;
+      3) rm -f /etc/sysctl.d/99-xiaocha-bbr.conf
+         sysctl -w net.ipv4.tcp_congestion_control=cubic >/dev/null 2>&1
+         sysctl -w net.core.default_qdisc=fq_codel >/dev/null 2>&1
+         green "已恢复 cubic" ;;
+      0) return ;;
+      *) yellow "无效选择" ;;
+    esac
+  done
+}
+
 # ---------- 菜单 ----------
 menu() {
   need_root
@@ -661,7 +710,8 @@ menu() {
     echo " 7) 查看运行日志"
     echo " 8) 防火墙端口 (查看 / 放行)"
     echo " 9) Argo 临时隧道 开/关"
-    echo "10) 卸载"
+    echo "10) BBR 加速 (开启/关闭/查看)"
+    echo "11) 卸载"
     echo " 0) 退出"
     printf '请选择: '
     read -r choice || exit 0
@@ -686,7 +736,8 @@ menu() {
          else
            ARGO=1; setup_argo; save_state; show_nodes
          fi ;;
-      10) do_uninstall ;;
+      10) bbr_menu ;;
+      11) do_uninstall ;;
       0) exit 0 ;;
       *) yellow "无效选择" ;;
     esac
@@ -697,6 +748,7 @@ case "${1:-menu}" in
   install) do_install ;;
   nodes)   load_state; refresh_argo_domain; show_nodes ;;
   uninstall) do_uninstall ;;
+  bbr)       bbr_menu ;;
   menu)    menu ;;
   *) echo "用法: bash xiaocha.sh [install|nodes|uninstall|menu]"; exit 1 ;;
 esac
