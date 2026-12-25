@@ -577,8 +577,13 @@ do_install() {
   save_state
   apply_config
   [ "$ARGO" = "1" ] && { setup_argo; save_state; }
-  # 安装菜单命令 xc
-  if [ -f "$0" ]; then install -m 755 "$0" "$BIN_DIR/xc" 2>/dev/null || true; fi
+  # 安装菜单命令 xc (curl 管道运行时 $0 不是真实文件, 从 GitHub 拉一份装到 /usr/local/bin/xc)
+  if [ -f "$0" ] && head -1 "$0" 2>/dev/null | grep -q '^#!'; then
+    install -m 755 "$0" "$BIN_DIR/xc" 2>/dev/null || true
+  fi
+  if [ ! -s "$BIN_DIR/xc" ]; then
+    curl -fsSL "https://raw.githubusercontent.com/salvager2019/xiaocha-sbx/main/xiaocha.sh" -o "$BIN_DIR/xc" 2>/dev/null && chmod 755 "$BIN_DIR/xc" || true
+  fi
   green "安装完成! 以后输入 xc 打开管理菜单。"
   firewall_hint
   echo
