@@ -7,7 +7,7 @@
 # 本脚本为原创实现, 协议配置遵循各协议公开标准与 Mihomo 官方配置格式。
 set -uo pipefail
 
-XC_VERSION="1.0.0"
+XC_VERSION="1.1.0"
 CORE_VERSION="${XC_CORE_VERSION:-v1.19.36}"   # Mihomo 版本, Naive/Sudoku v2 需 >= v1.19.36
 BASE_DIR="/etc/xiaocha"
 BIN_DIR="/usr/local/bin"
@@ -18,6 +18,8 @@ CLIENT_YAML="$BASE_DIR/client.yaml"
 LINKS_FILE="$BASE_DIR/links.txt"
 SERVICE="xiaocha"
 ARGO_SERVICE="xiaocha-argo"
+SUB_SERVICE="xiaocha-sub"
+SUB_ROOT="$BASE_DIR/subroot"
 REALITY_SNI="${XC_REALITY_SNI:-www.microsoft.com}"
 CERT_CN="${XC_CERT_CN:-www.bing.com}"
 
@@ -116,6 +118,8 @@ PORT_ANYTLS="$PORT_ANYTLS"
 PORT_SS="$PORT_SS"
 PORT_NAIVE="$PORT_NAIVE"
 PORT_SUDOKU="$PORT_SUDOKU"
+SUB_PORT="${SUB_PORT:-}"
+SUB_TOKEN="${SUB_TOKEN:-}"
 EOF
   chmod 600 "$STATE_FILE"
 }
@@ -397,6 +401,34 @@ gen_links() {
   chmod 600 "$LINKS_FILE"
 }
 
+setup_sub() {
+  # HTTP 订阅服务: 随机端口 + UUID 路径, 文件为聚合订阅 txt 与 Clash YAML
+  [ -n "${SUB_TOKEN:-}" ] || SUB_TOKEN=$(gen_uuid)
+  [ -n "${SUB_PORT:-}" ] || SUB_PORT=$(rand_port)
+  mkdir -p "$SUB_ROOT/$SUB_TOKEN"
+  b64 "$(cat "$LINKS_FILE")" > "$SUB_ROOT/$SUB_TOKEN/xcsub.txt"
+  cp "$CLIENT_YAML" "$SUB_ROOT/$SUB_TOKEN/clash.yaml"
+  chmod -R 700 "$SUB_ROOT"
+  save_state
+  cat > "/etc/systemd/system/$SUB_SERVICE.service" <<EOF
+[Unit]
+Description=XiaoCha subscription server
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -m http.server $SUB_PORT --directory $SUB_ROOT --bind 0.0.0.0
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable "$SUB_SERVICE" >/dev/null 2>&1
+  systemctl restart "$SUB_SERVICE" >/dev/null 2>&1 || true
+}
+
 show_nodes() {
   load_state
   [ -f "$STATE_FILE" ] || die "尚未安装, 先运行安装"
@@ -404,12 +436,16 @@ show_nodes() {
   CERT_SNI="$CERT_CN"; SKIP_VERIFY="true"
   if [ -n "${DOMAIN:-}" ]; then CERT_SNI="$DOMAIN"; SKIP_VERIFY="false"; fi
   local ip; ip=$(public_ip)
-  gen_client_yaml "$ip"; gen_links "$ip"
+  gen_client_yaml "$ip"; gen_links "$ip"; setup_sub
   echo "=================================================="
   green "小茶八合一 节点信息 (服务器: $ip)"
   echo "=================================================="
   info "【分享链接】(Naive / Sudoku v2 无通用链接格式, 见下方 YAML)"
   cat "$LINKS_FILE"
+  echo
+  info "【订阅链接】(粘贴到客户端订阅栏, 自动更新)"
+  green "聚合订阅: http://$ip:$SUB_PORT/$SUB_TOKEN/xcsub.txt"
+  green "Clash订阅: http://$ip:$SUB_PORT/$SUB_TOKEN/clash.yaml"
   echo
   info "【聚合订阅 base64】(复制整段导入支持订阅的客户端)"
   b64 "$(cat "$LINKS_FILE")"; echo
@@ -516,6 +552,7 @@ firewall_hint() {
   has_proto ss     && echo "  TCP+UDP $PORT_SS  Shadowsocks-2022"
   has_proto naive  && echo "  TCP+UDP $PORT_NAIVE  NaiveProxy"
   has_proto sudoku && echo "  TCP+UDP $PORT_SUDOKU  Sudoku v2"
+  [ -n "${SUB_PORT:-}" ] && echo "  TCP $SUB_PORT  订阅服务"
   echo "Argo 隧道不需要放行端口 (出站连接)。"
 }
 
@@ -595,8 +632,8 @@ do_uninstall() {
   printf '确认卸载小茶八合一? 将删除服务与全部配置凭证 [y/N]: '
   read -r ans || true
   case "${ans:-}" in y|Y) ;; *) echo "已取消"; return;; esac
-  systemctl disable --now "$SERVICE" "$ARGO_SERVICE" >/dev/null 2>&1
-  rm -f "/etc/systemd/system/$SERVICE.service" "/etc/systemd/system/$ARGO_SERVICE.service"
+  systemctl disable --now "$SERVICE" "$ARGO_SERVICE" "$SUB_SERVICE" >/dev/null 2>&1
+  rm -f "/etc/systemd/system/$SERVICE.service" "/etc/systemd/system/$ARGO_SERVICE.service" "/etc/systemd/system/$SUB_SERVICE.service"
   systemctl daemon-reload
   rm -rf "$BASE_DIR"
   rm -f "$BIN_DIR/xc"
