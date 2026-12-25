@@ -7,7 +7,7 @@
 # 本脚本为原创实现, 协议配置遵循各协议公开标准与 Mihomo 官方配置格式。
 set -uo pipefail
 
-XC_VERSION="1.2.1"
+XC_VERSION="1.2.2"
 CORE_VERSION="${XC_CORE_VERSION:-v1.19.36}"   # Mihomo 版本, Naive/Sudoku v2 需 >= v1.19.36
 BASE_DIR="/etc/xiaocha"
 BIN_DIR="/usr/local/bin"
@@ -320,7 +320,7 @@ gen_client_yaml() {
     echo "mode: rule"
     echo "proxies:"
     if has_proto hy2; then names="$names, 小茶-Hysteria2"; cat <<EOF
-  - {name: 小茶-Hysteria2, type: hysteria2, server: $ip, port: $PORT_HY2, password: "xiaocha:$PASSWORD", sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY, alpn: [h3]}
+  - {name: 小茶-Hysteria2, type: hysteria2, server: $ip, port: $PORT_HY2, password: "$PASSWORD", sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY, alpn: [h3]}
 EOF
     fi
     if has_proto tuic; then names="$names, 小茶-TUIC"; cat <<EOF
@@ -375,7 +375,7 @@ gen_links() {
   [ "$SKIP_VERIFY" = "true" ] && insecure=1
   : > "$LINKS_FILE"
   if has_proto hy2; then
-    echo "hysteria2://$(urlenc "xiaocha:$PASSWORD")@$ip:$PORT_HY2?sni=$CERT_SNI&insecure=$insecure&alpn=h3#小茶-Hysteria2" >> "$LINKS_FILE"
+    echo "hysteria2://$PASSWORD@$ip:$PORT_HY2?sni=$CERT_SNI&insecure=$insecure&alpn=h3#小茶-Hysteria2" >> "$LINKS_FILE"
   fi
   if has_proto tuic; then
     echo "tuic://$UUID:$PASSWORD@$ip:$PORT_TUIC?sni=$CERT_SNI&congestion_control=bbr&udp_relay_mode=native&allow_insecure=$insecure#小茶-TUIC" >> "$LINKS_FILE"
