@@ -7,7 +7,7 @@
 # 本脚本为原创实现, 协议配置遵循各协议公开标准与 Mihomo 官方配置格式。
 set -uo pipefail
 
-XC_VERSION="1.2.2"
+XC_VERSION="1.2.3"
 CORE_VERSION="${XC_CORE_VERSION:-v1.19.36}"   # Mihomo 版本, Naive/Sudoku v2 需 >= v1.19.36
 BASE_DIR="/etc/xiaocha"
 BIN_DIR="/usr/local/bin"
@@ -319,42 +319,42 @@ gen_client_yaml() {
     echo "mixed-port: 7890"
     echo "mode: rule"
     echo "proxies:"
-    if has_proto hy2; then names="$names, 小茶-Hysteria2"; cat <<EOF
-  - {name: 小茶-Hysteria2, type: hysteria2, server: $ip, port: $PORT_HY2, password: "$PASSWORD", sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY, alpn: [h3]}
+    if has_proto hy2; then names="$names, Hysteria2"; cat <<EOF
+  - {name: Hysteria2, type: hysteria2, server: $ip, port: $PORT_HY2, password: "$PASSWORD", sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY, alpn: [h3]}
 EOF
     fi
-    if has_proto tuic; then names="$names, 小茶-TUIC"; cat <<EOF
-  - {name: 小茶-TUIC, type: tuic, server: $ip, port: $PORT_TUIC, uuid: $UUID, password: $PASSWORD, sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY, congestion-controller: bbr, udp-relay-mode: native}
+    if has_proto tuic; then names="$names, TUIC"; cat <<EOF
+  - {name: TUIC, type: tuic, server: $ip, port: $PORT_TUIC, uuid: $UUID, password: $PASSWORD, sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY, congestion-controller: bbr, udp-relay-mode: native}
 EOF
     fi
-    if has_proto vless; then names="$names, 小茶-VLESS-Reality"; cat <<EOF
-  - {name: 小茶-VLESS-Reality, type: vless, server: $ip, port: $PORT_VLESS, uuid: $UUID, network: tcp, tls: true, udp: true, flow: xtls-rprx-vision, servername: $REALITY_SNI, reality-opts: {public-key: $REALITY_PUBLIC, short-id: "$SHORT_ID"}, client-fingerprint: chrome}
+    if has_proto vless; then names="$names, VLESS-Reality"; cat <<EOF
+  - {name: VLESS-Reality, type: vless, server: $ip, port: $PORT_VLESS, uuid: $UUID, network: tcp, tls: true, udp: true, flow: xtls-rprx-vision, servername: $REALITY_SNI, reality-opts: {public-key: $REALITY_PUBLIC, short-id: "$SHORT_ID"}, client-fingerprint: chrome}
 EOF
     fi
-    if has_proto vmess; then names="$names, 小茶-VMess-WS"; cat <<EOF
-  - {name: 小茶-VMess-WS, type: vmess, server: $ip, port: $PORT_VMESS, uuid: $UUID, alterId: 0, cipher: auto, network: ws, ws-opts: {path: $WS_PATH}}
+    if has_proto vmess; then names="$names, VMess-WS"; cat <<EOF
+  - {name: VMess-WS, type: vmess, server: $ip, port: $PORT_VMESS, uuid: $UUID, alterId: 0, cipher: auto, network: ws, ws-opts: {path: $WS_PATH}}
 EOF
     fi
-    if [ "${ARGO:-0}" = "1" ] && [ -n "${ARGO_DOMAIN:-}" ] && has_proto vmess; then names="$names, 小茶-Argo隧道"; cat <<EOF
-  - {name: 小茶-Argo隧道, type: vmess, server: $ARGO_DOMAIN, port: 443, uuid: $UUID, alterId: 0, cipher: auto, tls: true, servername: $ARGO_DOMAIN, network: ws, ws-opts: {path: $WS_PATH, headers: {Host: $ARGO_DOMAIN}}}
+    if [ "${ARGO:-0}" = "1" ] && [ -n "${ARGO_DOMAIN:-}" ] && has_proto vmess; then names="$names, Argo隧道"; cat <<EOF
+  - {name: Argo隧道, type: vmess, server: $ARGO_DOMAIN, port: 443, uuid: $UUID, alterId: 0, cipher: auto, tls: true, servername: $ARGO_DOMAIN, network: ws, ws-opts: {path: $WS_PATH, headers: {Host: $ARGO_DOMAIN}}}
 EOF
     fi
-    if has_proto anytls; then names="$names, 小茶-AnyTLS"; cat <<EOF
-  - {name: 小茶-AnyTLS, type: anytls, server: $ip, port: $PORT_ANYTLS, password: $PASSWORD, sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY}
+    if has_proto anytls; then names="$names, AnyTLS"; cat <<EOF
+  - {name: AnyTLS, type: anytls, server: $ip, port: $PORT_ANYTLS, password: $PASSWORD, sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY}
 EOF
     fi
-    if has_proto ss; then names="$names, 小茶-Shadowsocks2022"; cat <<EOF
-  - {name: 小茶-Shadowsocks2022, type: ss, server: $ip, port: $PORT_SS, cipher: 2022-blake3-aes-128-gcm, password: "$SS_PASSWORD", udp: true}
+    if has_proto ss; then names="$names, Shadowsocks2022"; cat <<EOF
+  - {name: Shadowsocks2022, type: ss, server: $ip, port: $PORT_SS, cipher: 2022-blake3-aes-128-gcm, password: "$SS_PASSWORD", udp: true}
 EOF
     fi
-    if has_proto naive; then names="$names, 小茶-Naive"; cat <<EOF
-  - {name: 小茶-Naive, type: naive, server: $DOMAIN, port: $PORT_NAIVE, username: xiaocha, password: $PASSWORD, sni: $DOMAIN, network: tcp}
-  - {name: 小茶-Naive-H3, type: naive, server: $DOMAIN, port: $PORT_NAIVE, username: xiaocha, password: $PASSWORD, sni: $DOMAIN, network: udp}
+    if has_proto naive; then names="$names, Naive"; cat <<EOF
+  - {name: Naive, type: naive, server: $DOMAIN, port: $PORT_NAIVE, username: xiaocha, password: $PASSWORD, sni: $DOMAIN, network: tcp}
+  - {name: Naive-H3, type: naive, server: $DOMAIN, port: $PORT_NAIVE, username: xiaocha, password: $PASSWORD, sni: $DOMAIN, network: udp}
 EOF
-      names="$names, 小茶-Naive-H3"
+      names="$names, Naive-H3"
     fi
-    if has_proto sudoku; then names="$names, 小茶-SudokuV2"; cat <<EOF
-  - name: 小茶-SudokuV2
+    if has_proto sudoku; then names="$names, SudokuV2"; cat <<EOF
+  - name: SudokuV2
     type: sudoku
     server: $ip
     port: $PORT_SUDOKU
@@ -375,27 +375,27 @@ gen_links() {
   [ "$SKIP_VERIFY" = "true" ] && insecure=1
   : > "$LINKS_FILE"
   if has_proto hy2; then
-    echo "hysteria2://$PASSWORD@$ip:$PORT_HY2?sni=$CERT_SNI&insecure=$insecure&alpn=h3#小茶-Hysteria2" >> "$LINKS_FILE"
+    echo "hysteria2://$PASSWORD@$ip:$PORT_HY2?sni=$CERT_SNI&insecure=$insecure&alpn=h3#Hysteria2" >> "$LINKS_FILE"
   fi
   if has_proto tuic; then
-    echo "tuic://$UUID:$PASSWORD@$ip:$PORT_TUIC?sni=$CERT_SNI&congestion_control=bbr&udp_relay_mode=native&allow_insecure=$insecure#小茶-TUIC" >> "$LINKS_FILE"
+    echo "tuic://$UUID:$PASSWORD@$ip:$PORT_TUIC?sni=$CERT_SNI&congestion_control=bbr&udp_relay_mode=native&allow_insecure=$insecure#TUIC" >> "$LINKS_FILE"
   fi
   if has_proto vless; then
-    echo "vless://$UUID@$ip:$PORT_VLESS?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$REALITY_SNI&fp=chrome&pbk=$REALITY_PUBLIC&sid=$SHORT_ID&type=tcp#小茶-VLESS-Reality" >> "$LINKS_FILE"
+    echo "vless://$UUID@$ip:$PORT_VLESS?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$REALITY_SNI&fp=chrome&pbk=$REALITY_PUBLIC&sid=$SHORT_ID&type=tcp#VLESS-Reality" >> "$LINKS_FILE"
   fi
   if has_proto vmess; then
-    local vmess_json="{\"v\":\"2\",\"ps\":\"小茶-VMess-WS\",\"add\":\"$ip\",\"port\":\"$PORT_VMESS\",\"id\":\"$UUID\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"\",\"path\":\"$WS_PATH\",\"tls\":\"\"}"
+    local vmess_json="{\"v\":\"2\",\"ps\":\"VMess-WS\",\"add\":\"$ip\",\"port\":\"$PORT_VMESS\",\"id\":\"$UUID\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"\",\"path\":\"$WS_PATH\",\"tls\":\"\"}"
     echo "vmess://$(b64 "$vmess_json")" >> "$LINKS_FILE"
     if [ "${ARGO:-0}" = "1" ] && [ -n "${ARGO_DOMAIN:-}" ]; then
-      vmess_json="{\"v\":\"2\",\"ps\":\"小茶-Argo隧道\",\"add\":\"$ARGO_DOMAIN\",\"port\":\"443\",\"id\":\"$UUID\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"$ARGO_DOMAIN\",\"path\":\"$WS_PATH\",\"tls\":\"tls\",\"sni\":\"$ARGO_DOMAIN\"}"
+      vmess_json="{\"v\":\"2\",\"ps\":\"Argo隧道\",\"add\":\"$ARGO_DOMAIN\",\"port\":\"443\",\"id\":\"$UUID\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"$ARGO_DOMAIN\",\"path\":\"$WS_PATH\",\"tls\":\"tls\",\"sni\":\"$ARGO_DOMAIN\"}"
       echo "vmess://$(b64 "$vmess_json")" >> "$LINKS_FILE"
     fi
   fi
   if has_proto anytls; then
-    echo "anytls://$PASSWORD@$ip:$PORT_ANYTLS?sni=$CERT_SNI&insecure=$insecure#小茶-AnyTLS" >> "$LINKS_FILE"
+    echo "anytls://$PASSWORD@$ip:$PORT_ANYTLS?sni=$CERT_SNI&insecure=$insecure#AnyTLS" >> "$LINKS_FILE"
   fi
   if has_proto ss; then
-    echo "ss://$(b64 "2022-blake3-aes-128-gcm:$SS_PASSWORD")@$ip:$PORT_SS#小茶-Shadowsocks2022" >> "$LINKS_FILE"
+    echo "ss://$(b64 "2022-blake3-aes-128-gcm:$SS_PASSWORD")@$ip:$PORT_SS#Shadowsocks2022" >> "$LINKS_FILE"
   fi
   # Naive / Sudoku v2 无通用分享链接标准, 只在 client.yaml 中提供, 不编造链接格式
   chmod 600 "$LINKS_FILE"
