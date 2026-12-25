@@ -7,7 +7,7 @@
 # 本脚本为原创实现, 协议配置遵循各协议公开标准与 Mihomo 官方配置格式。
 set -uo pipefail
 
-XC_VERSION="1.2.3"
+XC_VERSION="1.2.4"
 CORE_VERSION="${XC_CORE_VERSION:-v1.19.36}"   # Mihomo 版本, Naive/Sudoku v2 需 >= v1.19.36
 BASE_DIR="/etc/xiaocha"
 BIN_DIR="/usr/local/bin"
@@ -324,7 +324,7 @@ gen_client_yaml() {
 EOF
     fi
     if has_proto tuic; then names="$names, TUIC"; cat <<EOF
-  - {name: TUIC, type: tuic, server: $ip, port: $PORT_TUIC, uuid: $UUID, password: $PASSWORD, sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY, congestion-controller: bbr, udp-relay-mode: native}
+  - {name: TUIC, type: tuic, server: $ip, port: $PORT_TUIC, uuid: $UUID, password: $PASSWORD, sni: $CERT_SNI, skip-cert-verify: $SKIP_VERIFY, congestion-controller: bbr, udp-relay-mode: native, alpn: [h3]}
 EOF
     fi
     if has_proto vless; then names="$names, VLESS-Reality"; cat <<EOF
@@ -378,7 +378,7 @@ gen_links() {
     echo "hysteria2://$PASSWORD@$ip:$PORT_HY2?sni=$CERT_SNI&insecure=$insecure&alpn=h3#Hysteria2" >> "$LINKS_FILE"
   fi
   if has_proto tuic; then
-    echo "tuic://$UUID:$PASSWORD@$ip:$PORT_TUIC?sni=$CERT_SNI&congestion_control=bbr&udp_relay_mode=native&allow_insecure=$insecure#TUIC" >> "$LINKS_FILE"
+    echo "tuic://$UUID:$PASSWORD@$ip:$PORT_TUIC?sni=$CERT_SNI&congestion_control=bbr&udp_relay_mode=native&allow_insecure=$insecure&alpn=h3#TUIC" >> "$LINKS_FILE"
   fi
   if has_proto vless; then
     echo "vless://$UUID@$ip:$PORT_VLESS?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$REALITY_SNI&fp=chrome&pbk=$REALITY_PUBLIC&sid=$SHORT_ID&type=tcp#VLESS-Reality" >> "$LINKS_FILE"
