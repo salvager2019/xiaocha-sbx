@@ -7,7 +7,7 @@
 # 本脚本为原创实现, 协议配置遵循各协议公开标准与 Mihomo 官方配置格式。
 set -uo pipefail
 
-XC_VERSION="1.2.4"
+XC_VERSION="1.3.0"
 CORE_VERSION="${XC_CORE_VERSION:-v1.19.36}"   # Mihomo 版本, Naive/Sudoku v2 需 >= v1.19.36
 BASE_DIR="/etc/xiaocha"
 BIN_DIR="/usr/local/bin"
@@ -689,6 +689,174 @@ bbr_menu() {
   done
 }
 
+# ---------- 协议管理 (删除/恢复/单改端口, v1.3.0 新增) ----------
+ALL_PROTOS="hy2 tuic vless vmess anytls ss naive sudoku"
+proto_name() {
+  case "$1" in
+    hy2) echo "Hysteria2";; tuic) echo "TUIC";; vless) echo "VLESS-Reality";;
+    vmess) echo "VMess-WS";; anytls) echo "AnyTLS";; ss) echo "Shadowsocks2022";;
+    naive) echo "NaiveProxy";; sudoku) echo "Sudoku v2";; *) echo "$1";;
+  esac
+}
+proto_port_var() {
+  case "$1" in
+    hy2) echo PORT_HY2;; tuic) echo PORT_TUIC;; vless) echo PORT_VLESS;;
+    vmess) echo PORT_VMESS;; anytls) echo PORT_ANYTLS;; ss) echo PORT_SS;;
+    naive) echo PORT_NAIVE;; sudoku) echo PORT_SUDOKU;;
+  esac
+}
+proto_port() { local v; v=$(proto_port_var "$1"); echo "${!v:-}"; }
+set_proto_port() { local v; v=$(proto_port_var "$1"); printf -v "$v" '%s' "$2"; }
+proto_count() { local n=0 p; for p in $ALL_PROTOS; do has_proto "$p" && n=$((n+1)); done; echo "$n"; }
+remove_proto() { # 从 PROTOCOLS 移除 (端口/凭证保留在 state, 恢复时原样回来)
+  local out="" p
+  for p in $ALL_PROTOS; do
+    [ "$p" = "$1" ] && continue
+    has_proto "$p" && out="${out:+$out,}$p"
+  done
+  PROTOCOLS="$out"
+}
+add_proto() { # 按固定顺序插回
+  local out="" p
+  for p in $ALL_PROTOS; do
+    if [ "$p" = "$1" ] || has_proto "$p"; then out="${out:+$out,}$p"; fi
+  done
+  PROTOCOLS="$out"
+}
+# 软应用: 校验失败返回 1 不退出, 供协议管理回滚用 (原 apply_config 行为不变)
+apply_config_soft() {
+  gen_server_yaml
+  "$CORE_BIN" -t -d "$BASE_DIR" -f "$SERVER_YAML" >/dev/null 2>&1 || return 1
+  write_service
+  systemctl restart "$SERVICE" >/dev/null 2>&1
+  sleep 1
+  systemctl is-active --quiet "$SERVICE"
+}
+# 快照/回滚: 协议列表 + 全部端口 + Argo 状态
+snapshot_state() {
+  SNAP_PROTOCOLS="$PROTOCOLS"; SNAP_ARGO="${ARGO:-0}"; SNAP_ARGO_DOMAIN="${ARGO_DOMAIN:-}"
+  local p; for p in $ALL_PROTOS; do printf -v "SNAP_PORT_$p" '%s' "$(proto_port "$p")"; done
+}
+rollback_state() {
+  PROTOCOLS="$SNAP_PROTOCOLS"; ARGO="$SNAP_ARGO"; ARGO_DOMAIN="$SNAP_ARGO_DOMAIN"
+  local p v; for p in $ALL_PROTOS; do v="SNAP_PORT_$p"; set_proto_port "$p" "${!v}"; done
+  save_state; gen_server_yaml
+  systemctl restart "$SERVICE" >/dev/null 2>&1 || true
+  [ "${ARGO:-0}" = "1" ] && setup_argo >/dev/null 2>&1
+  save_state
+}
+list_protos() { # $1=all 显示全部含未启用; 否则只显示已启用
+  local i=0 p mark
+  for p in $ALL_PROTOS; do
+    i=$((i+1))
+    if has_proto "$p"; then mark="已启用"
+    elif [ "${1:-}" = "all" ]; then mark="未启用"
+    else continue; fi
+    printf ' %d) %-16s %s  端口 %s\n' "$i" "$(proto_name "$p")" "$mark" "$(proto_port "$p")"
+  done
+}
+pick_proto() { # $1=all|enabled; 结果写入 PICKED, 取消返回 1
+  local n i=0 p
+  printf '请选择协议编号 (0 返回): '; read -r n || return 1
+  case "$n" in ''|*[!0-9]*) yellow "无效选择"; return 1;; esac
+  [ "$n" = "0" ] && return 1
+  for p in $ALL_PROTOS; do
+    i=$((i+1))
+    if [ "$i" = "$n" ]; then
+      if [ "${1:-}" != "all" ] && ! has_proto "$p"; then yellow "$(proto_name "$p") 未启用"; return 1; fi
+      PICKED="$p"; return 0
+    fi
+  done
+  yellow "无效选择"; return 1
+}
+proto_manage_menu() {
+  load_state
+  [ -f "$STATE_FILE" ] || { yellow "尚未安装, 先运行安装"; return; }
+  while :; do
+    echo
+    echo "----- 协议管理 (删除 / 恢复) -----"
+    echo "删除只是停用: 端口和凭证保留, 随时可恢复, 订阅里自动移除/加回。"
+    list_protos all
+    pick_proto all || return
+    local p="$PICKED" name; name=$(proto_name "$p")
+    if has_proto "$p"; then
+      if [ "$(proto_count)" -le 1 ]; then yellow "只剩最后一个协议, 不能再删 (要全停请用卸载)"; continue; fi
+      printf '确认删除 %s? 客户端订阅更新后该节点消失 [y/N]: ' "$name"
+      read -r ans || continue
+      case "${ans:-}" in y|Y) ;; *) echo "已取消"; continue;; esac
+      snapshot_state
+      remove_proto "$p"
+      if [ "$p" = "vmess" ] && [ "${ARGO:-0}" = "1" ]; then
+        yellow "Argo 隧道依赖 VMess-WS, 一并关闭 Argo"
+        ARGO=0; ARGO_DOMAIN=""
+        systemctl disable --now "$ARGO_SERVICE" >/dev/null 2>&1
+      fi
+      save_state
+      if apply_config_soft; then green "$name 已删除"; show_nodes
+      else red "配置校验/启动失败, 已回滚到删除前状态"; rollback_state; fi
+    else
+      if [ "$p" = "naive" ] && [ -z "${DOMAIN:-}" ]; then
+        yellow "NaiveProxy 需要真域名+正规证书, 当前未配置域名, 不能恢复 (重装时填域名启用)"
+        continue
+      fi
+      printf '恢复 %s (端口 %s)? [y/N]: ' "$name" "$(proto_port "$p")"
+      read -r ans || continue
+      case "${ans:-}" in y|Y) ;; *) echo "已取消"; continue;; esac
+      snapshot_state
+      add_proto "$p"; save_state
+      if apply_config_soft; then green "$name 已恢复"; show_nodes
+      else red "配置校验/启动失败, 已回滚到恢复前状态"; rollback_state; fi
+    fi
+    load_state
+  done
+}
+valid_new_port() { # $1=协议 $2=新端口; 校验范围/冲突/系统占用
+  local p="$1" port="$2" q
+  case "$port" in ''|*[!0-9]*) yellow "端口必须是数字"; return 1;; esac
+  if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then yellow "端口范围 1-65535"; return 1; fi
+  if [ "$port" = "$(proto_port "$p")" ]; then yellow "与当前端口相同, 无需修改"; return 1; fi
+  for q in $ALL_PROTOS; do
+    if [ "$q" != "$p" ] && has_proto "$q" && [ "$port" = "$(proto_port "$q")" ]; then
+      yellow "端口 $port 已被 $(proto_name "$q") 占用"; return 1
+    fi
+  done
+  if [ -n "${SUB_PORT:-}" ] && [ "$port" = "$SUB_PORT" ]; then
+    yellow "端口 $port 是订阅服务端口, 不能占用"; return 1
+  fi
+  if ss -tuln 2>/dev/null | grep -q ":$port "; then
+    yellow "端口 $port 已被本机其他程序占用"; return 1
+  fi
+  return 0
+}
+proto_port_menu() {
+  load_state
+  [ -f "$STATE_FILE" ] || { yellow "尚未安装, 先运行安装"; return; }
+  while :; do
+    echo
+    echo "----- 修改单个协议端口 -----"
+    echo "改完配置/订阅/分享链接自动更新; 云厂商安全组记得放行新端口。"
+    list_protos
+    pick_proto enabled || return
+    local p="$PICKED" name old newport
+    name=$(proto_name "$p"); old=$(proto_port "$p")
+    printf '%s 当前端口 %s, 输入新端口 (回车取消): ' "$name" "$old"
+    read -r newport || continue
+    [ -n "${newport:-}" ] || { echo "已取消"; continue; }
+    valid_new_port "$p" "$newport" || continue
+    snapshot_state
+    set_proto_port "$p" "$newport"; save_state
+    if apply_config_soft; then
+      # VMess 端口变了, Argo 隧道目标端口要同步
+      if [ "$p" = "vmess" ] && [ "${ARGO:-0}" = "1" ]; then setup_argo; save_state; fi
+      green "$name 端口已改: $old -> $newport"
+      show_nodes
+    else
+      red "配置校验/启动失败, 已回滚到修改前状态"; rollback_state
+    fi
+    load_state
+  done
+}
+
 # ---------- 菜单 ----------
 menu() {
   need_root
@@ -712,6 +880,8 @@ menu() {
     echo " 9) Argo 临时隧道 开/关"
     echo "10) BBR 加速 (开启/关闭/查看)"
     echo "11) 卸载"
+    echo "12) 协议管理 (删除 / 恢复某个协议)"
+    echo "13) 修改单个协议端口"
     echo " 0) 退出"
     printf '请选择: '
     read -r choice || exit 0
@@ -738,6 +908,8 @@ menu() {
          fi ;;
       10) bbr_menu ;;
       11) do_uninstall ;;
+      12) proto_manage_menu ;;
+      13) proto_port_menu ;;
       0) exit 0 ;;
       *) yellow "无效选择" ;;
     esac
