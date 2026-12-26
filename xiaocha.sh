@@ -5,9 +5,11 @@
 # 用法: bash xiaocha.sh            进入中文菜单
 #       bash xiaocha.sh install    非交互安装 (可用环境变量定制, 见 README)
 # 本脚本为原创实现, 协议配置遵循各协议公开标准与 Mihomo 官方配置格式。
+# 版权所有 © 小茶软件说
+# Copyright © 小茶软件说, MIT License (见 LICENSE); 内核 Mihomo 为 GPL-3.0, 由脚本从官方发布页下载, 不随本仓库分发。
 set -uo pipefail
 
-XC_VERSION="1.2.4"
+XC_VERSION="1.2.5"
 CORE_VERSION="${XC_CORE_VERSION:-v1.19.36}"   # Mihomo 版本, Naive/Sudoku v2 需 >= v1.19.36
 BASE_DIR="/etc/xiaocha"
 BIN_DIR="/usr/local/bin"
@@ -594,6 +596,7 @@ do_install() {
   ARGO="${XC_ARGO:-0}"
   if [ -t 0 ] && [ -z "${XC_NONINTERACTIVE:-}" ]; then
     echo "小茶八合一 v$XC_VERSION — 回车即默认安装 (8 协议全开)"
+    echo "版权所有 © 小茶软件说"
     printf '域名 (可选, Naive 需要; 没有直接回车跳过 Naive): '
     read -r input_domain || true
     [ -n "${input_domain:-}" ] && DOMAIN="$input_domain"
@@ -695,6 +698,7 @@ menu() {
   while :; do
     echo
     echo "========== 小茶八合一 v$XC_VERSION =========="
+    echo "版权所有 © 小茶软件说"
     if [ -f "$STATE_FILE" ]; then
       load_state
       echo "状态: $(systemctl is-active "$SERVICE" 2>/dev/null)  协议: $PROTOCOLS"
@@ -713,6 +717,8 @@ menu() {
     echo "10) BBR 加速 (开启/关闭/查看)"
     echo "11) 卸载"
     echo " 0) 退出"
+    echo "----------------------------------------"
+    echo "版权所有 © 小茶软件说 · MIT License"
     printf '请选择: '
     read -r choice || exit 0
     case "$choice" in
